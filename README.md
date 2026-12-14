@@ -40,10 +40,22 @@ rdna3-fusions/
 
 ## Status
 
-- [ ] Research trio: fusion ranking, hot-path trace, ABI recipe
-- [ ] Coding trio: write + verify the top-ranked fused kernels
-- [ ] `rad-kbench` correctness + bench report against the model container
-- [ ] Drop-in `.so` that Radiance loads on gfx1100
+- [x] Research trio: fusion ranking, hot-path trace, ABI recipe → `research/`
+- [x] Coding trio: 14 fused kernel rows across three plugin slices → `kernels/`
+- [x] `rad-kbench` correctness: combined hierarchy **2088/2088 passed, 0 diverged** → `docs/INTEGRATION.md`
+- [x] Drop-in `.so`s that Radiance loads on gfx1100 — all three installed to the container's home `kernels/`
+
+**Shipped (2026-12-14):** three coexisting kernel plugins (abi 50, gfx1100):
+
+| plugin | dir | rows | what |
+|---|---|---|---|
+| `librhc.so` | `kernels/hc/` | 9 real | hyper-connection fusions: `mhc_collapse_rmsnorm` (2→1), `mhc_post_collapse_rmsnorm` (3→1, rank #1), `rmsnorm_ihc_junction` (5→1), `ihc_pre`/`ihc_post`, `gate_mul`, token-gate stretch ×3; two mHC `replaces` fusion hooks |
+| `libr3dmoe.so` | `kernels/moe/` | 4 real | inverted-index MoE pair (`moe_scatter_inv_i32` + `moe_gather_inv_bf16`, shared-expert gate folded in), `gemm_nt_q_multi` (≤5 int8 linears in one launch), `gemm_nt_multi` (≤3 bf16) |
+| `libr3dx.so` | `kernels/libr3dx/` | 1 real + 4 stubs | the drop-in skeleton: `rmsnorm_bf16` exemplar (shadows libgeneric, proven in kbench) + inert stubs for the future stretch tier |
+
+Rows are **dormant until the engine graph names the fused ops** (today it issues the unfused
+singles) — activation is a graph/binding change, no rebuild. Merge recipe + verification
+table: `docs/INTEGRATION.md`; build/gotchas: `docs/BUILD_REPORT.md`.
 
 ## Hardware
 

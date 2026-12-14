@@ -43,3 +43,14 @@ Matrix-core-only gains (fp8/int8) are secondary here unless they also cut traffi
 - Which of the 116 ops does qwen4 ACTUALLY issue (graph-confirmed) vs which are just available?
 - Are the mhc/ihc collapse+norm fusions the right first target, or is the MoE gather/scatter
   inverted-index path bigger?
+
+## Results (2026-12-14) — all three answered
+1. **Shadow/extend, no merge required** — abi v50 hierarchies are per-op first-match-wins;
+   three plugins (`librhc`, `libr3dmoe`, `libr3dx`) coexist, installed to the container's home
+   `kernels/`. Merge into libr3d proper stays the stated end-game.
+2. **Graph-confirmed**: qwen4 issues the *unfused* singles today (~243 hc-path + ~730 MoE-path
+   launches/step); the fused rows are dormant until the graph/binding names them.
+3. **Both first targets landed, plus the rank-#1**: `mhc_post_collapse_rmsnorm` (3→1),
+   `rmsnorm_ihc_junction` (5→1) in `librhc`; the inverted-index MoE pair in `libr3dmoe`.
+   14 real fused rows total; combined kbench 2088/2088 pass, 0 diverged.
+   Detail: `docs/INTEGRATION.md`, `docs/BUILD_REPORT.md`.
