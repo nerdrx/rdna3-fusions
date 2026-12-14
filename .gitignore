@@ -1,4 +1,6 @@
-source/            # upstream radiance clone (reference only, not vendored)
+# upstream radiance clone (reference only, not vendored)
+source/
+
 __pycache__/
 *.pyc
 *.so
