@@ -1,0 +1,7 @@
+source/            # upstream radiance clone (reference only, not vendored)
+__pycache__/
+*.pyc
+*.so
+*.o
+build/
+.DS_Store
