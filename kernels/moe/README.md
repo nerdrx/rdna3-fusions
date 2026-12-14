@@ -1,4 +1,4 @@
-# kernels/moe — the RDNA3 MoE + multi-GEMM slice (`libr3dx`)
+# kernels/moe — the RDNA3 MoE + multi-GEMM slice (`libr3dmoe`)
 
 Out-of-tree plugin slice for radiance 2.9.0 on gfx1100 (RX 7900 XTX): the **MoE
 inverted-index pair** (`moe_scatter_inv` + `moe_gather_inv`) and the **multi-GEMM
@@ -8,11 +8,11 @@ in the qwen4-35b-a3b decode graph. Ranked #2 and #3 in
 the MoE/GEMM path of the per-step op chain in
 [`research/RESEARCH_hotpath.md`](../../research/RESEARCH_hotpath.md).
 
-Builds to `$RADIANCE_HOME/kernels/libr3dx.so`: four rows, all `ROW_DEV_NOTUNE`
+Builds to `$RADIANCE_HOME/kernels/libr3dmoe.so`: four rows, all `ROW_DEV_NOTUNE`
 (no tunables — the engine appends no tuned keys and every config is the row's
 constant), all `R3DX_PRIO_ONLY` (50), declaring **ops no libr3d row names** — so
 nothing here shadows a libr3d row and the hierarchy order between the two plugins
-is free (alphabetical load puts `libr3dx.so` after `libr3d.so` regardless).
+is free (alphabetical load puts `libr3dmoe.so` after `libr3d.so` regardless).
 
 ## Files
 
@@ -192,13 +192,13 @@ $ g++ -std=c++20 -fsyntax-only -I. -I/tmp/radiance_prefix/include/radiance r3dx_
 ```
 
 **3. Full plugin build (the dual-mode `CMakeLists.txt`; also works in-tree when
-`rad_add_plugin` is already defined) — `[6/6]`, links `libr3dx.so`:**
+`rad_add_plugin` is already defined) — `[6/6]`, links `libr3dmoe.so`:**
 
 ```console
 $ cmake -S . -B /tmp/r3dx_build -G Ninja -DCMAKE_PREFIX_PATH=/tmp/radiance_prefix \
       -DRAD_GPU_TARGETS="gfx1100;gfx11-generic;gfx1151"
 $ cmake --build /tmp/r3dx_build
-# -> /tmp/r3dx_build/radiance_home/kernels/libr3dx.so
+# -> /tmp/r3dx_build/radiance_home/kernels/libr3dmoe.so
 ```
 
 **4. Load + identity (ctypes dlopen of the built `.so`):**
@@ -206,7 +206,7 @@ $ cmake --build /tmp/r3dx_build
 `rad_plugin_open() = 0` (KFD walk finds a gfx11 node) · `rad_plugin_uses_generic() = 0` ·
 `rad_kernel_count() = 4` · `rad_kernel_schema_count() = 4` (all four ops resolve
 against the installed canonical schema table — the plugin declares no schemas of
-its own) · kind `RAD_PLUGIN_KERNEL`, name `libr3dx`, build target
+its own) · kind `RAD_PLUGIN_KERNEL`, name `libr3dmoe`, build target
 `gfx1100 gfx11-generic gfx1151`. `nm -D` shows the twelve ABI exports, the five
 `r3dx_*` shims, and the two weak `r3d_rad_gemm_nt_bf16_{m64,tiled}` references.
 

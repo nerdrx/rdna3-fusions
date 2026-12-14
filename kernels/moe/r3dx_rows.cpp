@@ -1,10 +1,10 @@
-/* r3dx_rows.cpp -- libr3dx's row table and exports: the MoE inverted-index pair and the two
+/* r3dx_rows.cpp -- libr3dmoe's row table and exports: the MoE inverted-index pair and the two
  * multi-GEMM rows. Pure host C++ (no ROCm), in the shape of source/libr3d/r3d_rows.cpp's tail:
  * the row table, the schema subset built from it, the query exports and the identity exports.
  *
  * Four rows, four ops, all declared only here (R3DX_PRIO_ONLY): the engine resolves each op
  * against this plugin's rows or falls through to libref; nothing here shadows a libr3d row, so
- * the hierarchy order between libr3d and libr3dx is free.
+ * the hierarchy order between libr3d and libr3dmoe is free.
  *
  * The four ops are already in the canonical 446-op schema table (installed rad_op_schemas.h), so
  * the schema subset is built from it -- the plugin declares no schemas of its own. */
@@ -161,7 +161,7 @@ extern "C" int rad_kernel_chain(int i) {
 
 static const RadPluginInfo kInfo = {
     RAD_PLUGIN_KERNEL,
-    "libr3dx",
+    "libr3dmoe",
     "0.1.0",
     "the RDNA3 MoE and multi-GEMM slice: the inverted-index MoE scatter and gather (the stable "
     "counting sort plus the slot table's read-back, the shared-expert gate folded into the "

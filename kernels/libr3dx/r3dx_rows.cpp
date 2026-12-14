@@ -36,9 +36,14 @@
  * would put libr3d first: 'libr3d.so' < 'libr3dx.so'). */
 enum { R3DX_PRIO_ONLY = 50 };
 
-/* The stub launcher. Every planned fusion op gets its row NOW -- the schema subset below then
- * locks all twelve schemas in hierarchy order, and the row's prose, family and constraint
- * tables are already written -- and a real launch when its kernel lands. A stub is INERT by
+/* The stub launcher. Planned fusion ops get their rows up front -- the schema subset below
+ * then locks their schemas in hierarchy order, and the row's prose, family and constraint
+ * tables are already written -- ahead of a real launch when its kernel lands. At integration
+ * (2026-12-14) the ops with real implementations elsewhere had their stubs PRUNED:
+ * mhc_post_collapse_rmsnorm / rmsnorm_ihc_junction / ihc_pre / ihc_post -> librhc slice
+ * (kernels/hc/); moe_gather_inv / moe_scatter_inv / gemm_nt_q_multi (+ gemm_nt_multi,
+ * never stubbed here) -> libr3dmoe slice (kernels/moe/). Four inert stubs remain.
+ * A stub is INERT by
  * design: its constraint key "r3dx_stub" is a key no schema declares, and a constraint on a
  * key the geometry does not have simply never holds (rad_builder.cpp), so no band selects a
  * stub and rad-kbench never runs it. Had one been selected it would return RAD_E_UNSUPPORTED
@@ -97,53 +102,11 @@ const RadKernelInfo kKernels[] = {
      *   4. replace cStub with the row's real constraints, r3dx_stub_launch with the shim,
      *      and fill in the prose below (the schema's own doc strings are the source).
      * The schema-subset registration below needs no edit: it walks the rows. */
-    ROW_DEV_NOTUNE("mhc_post_collapse_rmsnorm", "mhc_post_collapse_rmsnorm", "norm",
-        "STUB -- the hyper-connection post-collapse mix and the rmsnorm that follows it in one "
-        "launch (rank 1: the model's biggest fusion, ~243 launches/fwd).",
-        "reserved: x/h/post/comb/pre in, xc/w/y per the schema; any M, n, hc, eps",
-        "reserved: bf16 in/out, f32 reduction",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("moe_gather_inv", "moe_gather_inv", "moe",
-        "STUB -- the routed-expert gather and its inverse scatter (y_expert -> y through "
-        "expert_w / shared / shared_gate), one launch.",
-        "reserved: any M, n, top_k; act optional",
-        "reserved: dtype per the schema's dtype parameter",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("moe_scatter_inv", "moe_scatter_inv", "moe",
-        "STUB -- token -> expert routing in one pass: sorted_tok, expert_offset, expert_count "
-        "and the inverse, from expert_ids at expert_base.",
-        "reserved: any M, n_expert, top_k; protect optional",
-        "reserved: int index planes, dtype per the schema",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("gemm_nt_q_multi", "gemm_nt_q_multi", "gemm",
-        "STUB -- the N0..N4 grouped GEMM of the hyper-connection heads against one quantised "
-        "activation, one launch (rank 3: ~280 launches/fwd).",
-        "reserved: any M, K, group; N1..N4/src0..src4 optional",
-        "reserved: bf16/fp8 activations, w4a16-class weights per the schema",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("rmsnorm_ihc_junction", "rmsnorm_ihc_junction", "norm",
-        "STUB -- rmsnorm -> hyper-connection junction -> next-block norm fused across the "
-        "junction: a, b, post, h, fn/scale/base -> xn/y/x/xq/xs in one launch.",
-        "reserved: any M, n, hc, rows, eps; tail/group optional",
-        "reserved: bf16 in/out, f32 reduction",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("ihc_pre", "ihc_pre", "hc",
-        "STUB -- the hyper-connection pre-mix: h with fn/scale/base -> x (+ optional post).",
-        "reserved: any M, n, hc, rows, eps, post_mag",
-        "reserved: bf16 in/out, f32 reduction",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
-    ROW_DEV_NOTUNE("ihc_post", "ihc_post", "hc",
-        "STUB -- the hyper-connection post-mix: y + post folded back into h, one launch.",
-        "reserved: any M, n, hc",
-        "reserved: bf16 in/out, f32 reduction",
-        R3DX_PRIO_ONLY, cStub, r3dx_stub_launch,
-        nullptr, nullptr, nullptr, nullptr, nullptr),
+    /* mhc_post_collapse_rmsnorm, rmsnorm_ihc_junction, ihc_pre, ihc_post: stubs PRUNED at
+     * integration -- the librhc slice (kernels/hc/) carries the real ported bodies + replaces
+     * hooks for all four. moe_gather_inv, moe_scatter_inv, gemm_nt_q_multi: stubs PRUNED --
+     * the libr3dmoe slice (kernels/moe/) carries the real rows. The remaining stubs below
+     * (dflash x2, attn_paged_gate_quant, gate_quant_fp8) have no real implementation yet. */
     ROW_DEV_NOTUNE("dflash_conv_add_rmsnorm", "dflash_conv_add_rmsnorm", "dflash",
         "STUB -- the MTP drafter's depthwise causal conv + residual add + rmsnorm in one launch "
         "(rank 7: x7).",
