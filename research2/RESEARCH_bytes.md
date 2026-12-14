@@ -33,8 +33,12 @@ All numbers below are from `/stats`, `/diagnostics`, `docker logs`, `docker exec
    `embedding-placement: ram` (+970 MiB VRAM → +~640 expert units, −~30 % expected misses) and
    `gpu-headroom-mib: 1024→512` (+512 MiB → +~338 units). Both are worth ~0.5–1.0 ms/step in
    *busy* windows and ~0.02–0.05 ms in quiet decode. `expert-pin-top` is near-worthless now
-   (readmit churn costs ≤0.1 ms; the engine's own A/B history says heat beats pin). The single
-   biggest burst-phase lever is the **PCIe link running 16 of its 32 GT/s** (reboot/reseat).
+   (readmit churn costs ≤0.1 ms; the engine's own A/B history says heat beats pin). The
+   "PCIe link at 16 of 32 GT/s" lever is **DEAD on this hardware**: `/diagnostics`
+   `link_chain` shows the mid-hop `01:00.0` maxing at 16.0 GT/s (a gen4 switch/bridge between
+   the gen5 root port and the card) and the XFX 7900 XTX (Navi 31) is itself PCIe 4.0 — a
+   reboot never trained it higher (owner-confirmed). The link-below-max WARN compares the
+   trained rate against the *root port's* cap without checking per-hop ceilings.
 6. **RAM reality:** the process pins 40.29 GiB of 62.3 GiB and is *not* thrashing (VmSwap
    304 MB, majflt Δ9/10 s); the 17 GiB host pool is ~80 % empty (2,079 of 11,216 slots used),
    so `host-pool-mib` can come down for stability headroom at zero byte cost.
@@ -210,6 +214,14 @@ latency/issue-bound, nowhere near saturated. Busy decode ~100 MB/step ≈ 8.7 GB
 Prefill staging ~2.3 GB/step is the only phase that can approach the link. So the link warning
 is worth fixing (free 2× for bursts) but is not what limits quiet decode.
 
+**Correction (2026-12-15 00:45, owner + `/diagnostics` link_chain):** the warning's "free 2×"
+does not exist. Per-hop ceilings: root port `00:01.1` max 32.0 GT/s, but the mid-hop `01:00.0`
+(max **16.0 GT/s** — a gen4 switch/bridge in the path) and the Navi 31 card (PCIe 4.0 by
+silicon) both cap at gen4. Every hop already runs at ITS ceiling; a reboot cannot move it
+(owner: "Link never gets to 32 even after rebooting"). The WARN is a root-port-cap heuristic.
+16 GT/s x16 (~31.5 GB/s raw, 26–30 GB/s effective) is this machine's ceiling — burst phases
+get what gen4 gives them.
+
 ---
 
 ## 7. Levers, ranked (honest estimates from the measured bytes)
@@ -220,7 +232,7 @@ bytes and note that quiet-decode headroom is tiny because host traffic is alread
 
 | # | Lever | Byte effect | Predicted saving | Confidence | Generality |
 |---|---|---|---|---|---|
-| 1 | **Fix PCIe link 16→32 GT/s** (reboot; reseat/move card if it persists) | none on bytes; 2× rate for bursts | Busy-window expert reads 100 MB: 3.6→1.8 ms (**~1.8 ms/step in busy windows**); prefill staging 2.3 GB/step: ~82→41 ms (**~40 ms per big prefill step**, TTFT); quiet decode ~0.03 ms | High (arithmetic), hardware-dependent | Engine/driver-wide — any model |
+| 1 | ~~Fix PCIe link 16→32 GT/s~~ — **DEAD on this hardware**: gen4 switch hop at `01:00.0` (max 16.0 GT/s) + Navi 31 card (PCIe 4.0); reboot confirmed no help | — | would have been ~1.8 ms/busy step + ~40 ms/prefill if the link could double; now 0 | — | needs a gen5 card **and** a gen5 path end-to-end; engine/driver-wide when it happens |
 | 2 | **`embedding-placement: ram`** (engine's own fix-list suggestion) | frees ~970 MiB VRAM → +641 expert units (+6.1 %); pinned 2,079→~1,438 | Miss reads −31 %: busy 100→69 MB (**~1.1 ms/busy step**); quiet 2.5→1.7 MB (~0.03 ms). Risk: embedding/logits gather moves to PCIe (1 row/step ≈ KB — negligible unless logits reads the full tied matrix; A/B to confirm) | Medium (needs A/B; unit math solid) | Knob generic; payoff scales with expert mass (bigger for 35B than inkling-2-mini) |
 | 3 | **`gpu-headroom-mib: 1024→512`** (the commented 512 variant) | +512 MiB VRAM → +338 units (+3.2 %) | Busy 100→84 MB (**~0.6 ms/busy step**); quiet ~0.02 ms; old boot ran at 96 MiB headroom without OOM | Medium | Engine-wide |
 | 4 | **`expert-pin-top` (uncomment)** | pins hottest F by profile; kills oscillation for the pinned set | Ceiling = readmit churn only: 1.2 readmits/step × 1.513 MiB ≈ 1.9 MB ≈ **≤0.07 ms**; prior A/B (#906): "heat engine beats static pinning; was leaving ~5700 hot experts slotless" | Low (likely ~0, possible regression) | Knob generic; profile model-specific |
@@ -230,15 +242,15 @@ bytes and note that quiet-decode headroom is tiny because host traffic is alread
 | 8 | **`prefix-cache-mib: 4096`** | host-side, TTFT-only | 0 decode bytes | High | Engine-wide |
 
 **Total realistic gain:** quiet decode ~0.05–0.15 ms/step (~1 %, levers 2+3 combined at best);
-busy/interleaved windows ~1–1.5 ms/step; prefill/TTFT up to ~2× from the link fix. The
-placement knobs are *near-exhausted* — the heat engine already moved 80 % of expert mass and
-96 % of expert reads onto the card. What remains is dominated by VRAM-side reads (1.4–1.5 GB
-of expert weights/step ≈ 1.5 ms floor) plus dense/KV/logits traffic and launch dispatch
-(hotpath's 5–10 % post-fusion), not by host↔device bytes.
+busy/interleaved windows ~1–1.5 ms/step; prefill/TTFT: no remaining lever (the link is at its
+hardware ceiling — lever 1 dead). The placement knobs are *near-exhausted* — the heat engine
+already moved 80 % of expert mass and 96 % of expert reads onto the card. What remains is
+dominated by VRAM-side reads (1.4–1.5 GB of expert weights/step ≈ 1.5 ms floor) plus dense/KV/
+logits traffic and launch dispatch (hotpath's 5–10 % post-fusion), not by host↔device bytes.
 
 Ranked answer to "can more bytes live closer to compute?": **yes, but the remaining headroom is
-~980 expert units (~9 % of the mass)** via levers 2+3, worth ~1 ms in busy windows and
-~0.05 ms in quiet decode; lever 1 (link rate) is worth more for bursts than any placement knob.
+~980 expert units (~9 % of the mass)** via levers 2+3, worth ~1 ms in busy windows and ~0.05 ms
+in quiet decode — and with lever 1 dead, that IS the whole placement budget.
 
 ---
 
@@ -277,8 +289,10 @@ Ranked answer to "can more bytes live closer to compute?": **yes, but the remain
 - Lever 2's logits-gather risk is unverified: if `logits_gemm` reads the full tied embedding
   matrix per step, embedding→ram adds ~254 MB/step of PCIe (≈9 ms!) — must A/B before adopting.
   (Startup says `logits_gemm_i8` selected; the hotpath chain counts logits reads once/step.)
-- Link-below-max not yet re-checked under a long prefill (`GET /diagnostics` during prefill,
-  per the warning's own fix text); reboot may or may not restore 32 GT/s.
+- Link-below-max **re-checked** (2026-12-15 00:45): `/diagnostics` `link_chain` gives per-hop
+  `max_speed` — `01:00.0` maxes at 16.0 GT/s, root port at 32.0, card is Navi 31 (gen4).
+  Ceiling confirmed at every hop; the WARN is a root-port heuristic. "Re-check under a long
+  prefill" is moot.
 - Draft depth: positions 85.4 %/45.4 % at depth 2 matches QWEN4-35B.md's R9700 table
   (2→215 tok/s best); depth 3+ costs more than it gains there — unchanged recommendation.
 
