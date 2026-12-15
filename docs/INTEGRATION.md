@@ -77,3 +77,35 @@ proper (the stated end-game; `docs/BUILD_REPORT.md` §5 is the merge recipe).
 Expected impact (from the research briefs, launch/traffic counts — not yet measured
 end-to-end): ~80–160 launches/fwd saved on the hc path (≈0.5–1 ms of the 10.3–13.5 ms step)
 plus ~80–160 on the MoE path; the 55–70% PCIe expert-streaming bottleneck stays where it is.
+
+## Post-ship fix: the IQ8R boot collision, and parking `gemm_nt_q_multi` (2026-12-14 18:45)
+
+The first engine boot with `libr3dmoe.so` loaded **and** IQ8R weights (the A/B test) died in
+the declare phase — `no model started`, 66× `E declare`:
+
+```
+weight 'blk.N.attn_qg/k/v.weight' is wanted in two stored forms:
+  'r4d.i8h.w.frag64' by gemm_nt_q_i8a8_halo_m16   (libr3d — relayouts the weight)
+  '(as it is)'       by gemm_i8a8_multi_m16       (libr3dmoe — reads raw int8 groups)
+A weight is stored once.
+```
+
+Diagnosis: under IQ4R the attn weights are trellis u4 codes, so libr3d's i8a8-halo row never
+claims them — one claimant, no collision (that's why IQ4R boots fine). IQ8R stores them as
+plain int8 group-128, and our `gemm_nt_q_multi` row's geometry (`M ≤ 16, K%128, group 128,
+dtype i8a8/i8a8h`) matches the same bands — two loaded rows demanding two stored forms of one
+weight. The row was dormant anyway (the graph issues `gemm_nt_q` singles; `gemm_nt_q_multi`
+is never named).
+
+**Fix: park the row** with an inert constraint (`C_EQ("r3dx_parked", 1)` — a key no schema
+declares; the skeleton's `r3dx_stub` trick): schema still registers, no band is claimed, no
+stored form is demanded. The original constraint table stays in place for the unpark.
+**Unpark** when a graph names `gemm_nt_q_multi`, or at merge-into-libr3d time where halo's
+relayout hook can cover the whole range ("a kernel that relayouts has to cover the whole range
+or none of it"). `gemm_nt_multi` (bf16) was NOT parked — no collision (its form matches the
+single bf16 rows).
+
+Lesson for future slices: **declare-phase collisions are geometric, not graph-bound** — a row
+whose constraints match a weight's quant/shape demands its stored form even when the graph
+never selects it. Audit sibling rows' constraint overlap before loading a new plugin against
+a different quant of the same model.

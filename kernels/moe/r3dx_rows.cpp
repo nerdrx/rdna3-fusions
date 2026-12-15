@@ -56,6 +56,9 @@ static const RadConstraint cGemmNtQMultiI8[] = {
     C_GE("M", 1), C_LE("M", 16), C_DIV("K", 128), C_DIV("N0", 16), C_EQ("group", 128),
     C_IN("dtype", "i8a8 i8a8h"),
 };
+/* inert: a key no schema declares -> the row registers its schema but never claims a band and
+ * never demands a stored form (the skeleton's r3dx_stub trick). Kept for the unpark below. */
+static const RadConstraint cGemmNtQMultiI8Parked[] = { C_EQ("r3dx_parked", 1) };
 static const RadConstraint cGemmNtMulti[] = {
     C_GE("M", 1), C_DIV("K", 16), C_GE("N0", 1), C_IN("dtype", "bf16"),
 };
@@ -83,14 +86,25 @@ static const RadKernelInfo kKernels[] = {
 
     /* gemm_nt_q_multi: up to five int8 linears at one M and K in ONE launch, one 128-column
      * tile of one slice's weight per block, the group law of gemm_nt_q_i8a8 per slice. Each
-     * slice's bytes are that linear's. */
+     * slice's bytes are that linear's.
+     *
+     * PARKED 2026-12-14 (IQ8R boot): under IQ8R weights this row's geometry matches the same
+     * attn gemm bands as libr3d's gemm_nt_q_i8a8_halo_m16, but the two rows want DIFFERENT
+     * stored forms of one weight ('(as it is)' here vs halo's 'r4d.i8h.w.frag64' relayout) and
+     * a weight is stored once -> the declare phase stopped startup ("no model started"). The
+     * row is dormant anyway: the graph issues gemm_nt_q singles, never gemm_nt_q_multi. Parked
+     * via an inert constraint: schema still registers, no band claimed, no stored form demanded.
+     * Unpark = swap cGemmNtQMultiI8Parked back to cGemmNtQMultiI8 when the graph names the op
+     * or the row merges into libr3d, where halo's relayout hook can cover the whole range. */
     ROW_DEV_NOTUNE("gemm_i8a8_multi_m16", "gemm_nt_q_multi", "gemm",
+                   "[PARKED 2026-12-14: IQ8R stored-form collision with libr3d's halo row; "
+                   "see cGemmNtQMultiI8Parked] "
                    "up to five gemm_nt_q at dtype i8a8 in one launch: a block a 128-column tile "
                    "of one slice's weight, eight waves a 16-column tile each, the group law of "
                    "gemm_nt_q_i8a8 per slice; each slice's bytes are that linear's",
                    "M <= 16; K a multiple of 128; each N a multiple of 16; every y 16-byte aligned",
                    "gemm_nt_q_i8a8's: i8 A with an f32 scale per (row, 128 K), i8 W with a bf16 "
-                   "scale per ROW per 128 K, bf16 C", R3DX_PRIO_ONLY, cGemmNtQMultiI8,
+                   "scale per ROW per 128 K, bf16 C", R3DX_PRIO_ONLY, cGemmNtQMultiI8Parked,
                    r3dx_rad_gemm_i8a8_multi, nullptr, nullptr, nullptr, nullptr, nullptr),
 
     /* gemm_nt_multi: up to three bf16 gemm_nt at one M and K in one engine call; each slice runs
