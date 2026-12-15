@@ -22,10 +22,14 @@ Companions: `research/RESEARCH_hotpath.md` (bottleneck ranking), `research/RESEA
    2.5–3.6 ms), **host-tier expert streaming over PCIe** (~119–142 MB/step ≈ 4.8–7 ms, 55–70 % of step),
    and a **power cap that moved** (294 W live vs 399 W at engine start; clock oscillates 1.3–2.8 GHz
    under load while PPT throttlers bind in every run).
-3. **The most general lever is driver-side, not kernel-side.** The card's power cap, OD voltage offset
-   and sclk ceiling have all drifted across restarts/resumes (cap 294↔399 W, offset −20↔−43 mV, ceiling
-   2482↔2928↔3027 MHz) and the engine's own boot note warns the driver "can fail to" re-upload OD
-   settings on runtime resume. Two sysfs writes + a cap raise benefit every op on the card — every
+3. **~~The most generic lever is driver-side, not kernel-side~~ — SUPERSEDED by owner ruling
+   (2026-12-15): the low cap is intentional (card longevity/heat), so L1 is off the lever list.**
+   The drift measurements below stand as facts, not action items. The remaining program is
+   kernel/arch-side: L2/L3 (inv-pair arch buffer, logits trim, fusion merge).
+   The card's power cap, OD voltage offset
+   and sclk ceiling have all drifted across restarts/resumes (cap 294↔399 W, offset −20↔−43 mV,
+   ceiling 2482↔2928↔3027 MHz) and the engine's own boot note warns the driver "can fail to" re-upload
+   OD settings on runtime resume. Two sysfs writes + a cap raise benefit every op on the card — every
    model, decode and prefill alike (§7).
 
 ---
@@ -384,6 +388,11 @@ Ordering rationale: L1 is free and touches everything; L2/L3 are the measured bi
 and MoE ≈ 5 ms of a 10–13.5 ms step); L4–L6 are small or unproven and should not preempt L2/L3 work.
 The GEMV-vs-WMMA question (the task's headline) is **already resolved in the code** — it appears here
 as L5's only remaining instance, not as a lever.
+
+> **OWNER RULING (2026-12-15): L1 is intentional, not drift.** The low cap (294 W vs 402 max) is a
+> deliberate card-longevity/heat choice — **off the lever list**. The drift measurements stand as
+> facts but are not action items. Remaining program is kernel/arch-side (L2/L3): the inv-pair arch
+> buffer, logits trim, and the fusion merge.
 
 ---
 
