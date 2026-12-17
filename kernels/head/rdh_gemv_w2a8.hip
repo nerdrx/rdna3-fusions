@@ -60,10 +60,15 @@ constexpr int RDH_WPB   = RDH_BLOCK / RDH_WAVE;
 constexpr uint32_t RDH_DT_W2 = RAD_DT_PLUGIN_BASE + 4;  /* r4d.w2a8.frag.g128 codes */
 constexpr uint32_t RDH_DT_SZ = RAD_DT_PLUGIN_BASE + 1;  /* (f16 scale, f16 zero) dwords */
 
-/* Byte b of the lane's weight uint4: dword b>>2, byte b&3 within it. */
+/* Byte b of the lane's uint4: dword b>>2, byte b&3 within it. (The first cut selected the
+ * dword by the nested (b&4)/(b&2) test, which mis-mapped b=4..7 to w.z and b=8..11 to w.x --
+ * the hot-activation probe's four corners (bytes 0 and 15) were both in the correct ranges,
+ * so only the full random-A runs exposed it: half of every group's bytes paired with the
+ * wrong k.) */
 __device__ __forceinline__ uint32_t rdh_wbyte(const uint4& w, int b) {
-    const uint32_t d = (b & 4) ? ((b & 2) ? w.w : w.z) : ((b & 2) ? w.y : w.x);
-    return (d >> (8 * (b & 3))) & 0xffu;
+    const uint32_t d  = (uint32_t)(b >> 2);
+    const uint32_t dw = (d == 0) ? w.x : (d == 1) ? w.y : (d == 2) ? w.z : w.w;
+    return (dw >> (8 * (b & 3))) & 0xffu;
 }
 
 /* Four 2-bit codes of one weight byte (bits 0-1 lowest) as two biased f16x2 pairs:
